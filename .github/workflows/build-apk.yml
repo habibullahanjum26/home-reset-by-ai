@@ -33,7 +33,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Read app metadata
         id: meta
@@ -69,11 +69,8 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Prepare debug keystore and gradlew
+      - name: Prepare debug keystore
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-          fi
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
@@ -86,38 +83,22 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.3.1"
+          gradle-version: current
           cache-provider: basic
 
       - name: Run unit tests
         run: |
-          if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -x ./gradlew ]; then
-            GRADLE_CMD="./gradlew"
-          else
-            GRADLE_CMD="gradle"
-          fi
-          "$GRADLE_CMD" :app:testDebugUnitTest \
+          gradle :app:testDebugUnitTest \
             --tests "com.example.ResetSessionPlannerTest" \
             --tests "com.example.AdMobConfigTest" \
             --no-daemon --stacktrace
 
       - name: Run Play Store release vital lint check
-        run: |
-          if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -x ./gradlew ]; then
-            GRADLE_CMD="./gradlew"
-          else
-            GRADLE_CMD="gradle"
-          fi
-          "$GRADLE_CMD" :app:lintVitalAnalyzeRelease --no-daemon --stacktrace
+        run: gradle :app:lintVitalAnalyzeRelease --no-daemon --stacktrace
 
       - name: Build installable QA APK
         run: |
-          if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -x ./gradlew ]; then
-            GRADLE_CMD="./gradlew"
-          else
-            GRADLE_CMD="gradle"
-          fi
-          "$GRADLE_CMD" :app:assembleDebug --no-daemon --stacktrace
+          gradle :app:assembleDebug --no-daemon --stacktrace
           mkdir -p dist
           OUT_APK="dist/${{ steps.meta.outputs.app_name }}-v${{ steps.meta.outputs.version_name }}-c${{ steps.meta.outputs.version_code }}-${{ steps.meta.outputs.app_id }}-qa.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$OUT_APK"
@@ -160,7 +141,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Check Play Store signing secrets
         id: check_secrets
@@ -218,7 +199,7 @@ jobs:
         if: steps.check_secrets.outputs.ready == 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.3.1"
+          gradle-version: current
           cache-provider: basic
 
       - name: Build signed Play Store AAB and Release APK
@@ -228,12 +209,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -x ./gradlew ]; then
-            GRADLE_CMD="./gradlew"
-          else
-            GRADLE_CMD="gradle"
-          fi
-          "$GRADLE_CMD" :app:bundleRelease :app:assembleRelease --no-daemon --stacktrace
+          gradle :app:bundleRelease :app:assembleRelease --no-daemon --stacktrace
 
           APP_NAME="${{ needs.qa-and-verify.outputs.app_name }}"
           APP_ID="${{ needs.qa-and-verify.outputs.app_id }}"

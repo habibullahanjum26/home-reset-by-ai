@@ -75,7 +75,7 @@ object AppImageCache {
     fun trimMemory(level: Int) {
         val lru = cache ?: return
         when {
-            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> lru.evictAll()
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> lru.evictAll()
             level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> lru.trimToSize(1)
         }
     }
