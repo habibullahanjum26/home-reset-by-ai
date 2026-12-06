@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_window_background</item>
+    </style>
+    <color name="splash_bg_light">#F7F5EF</color>
+    <color name="splash_bg_dark">#151916</color>
+</resources>

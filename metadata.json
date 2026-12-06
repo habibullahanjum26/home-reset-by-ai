@@ -1,0 +1,6 @@
+{
+  "name": "Home Reset",
+  "description": "An editorial interactive book and personalized offline home cleaning studio. A calm home starts with one small action.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Serene architectural house arch -->
+    <path
+        android:pathData="M34,70 L34,50 C34,39 43,32 54,32 C65,32 74,39 74,50 L74,70"
+        android:strokeWidth="3.5"
+        android:strokeColor="#314D40"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Delicate botanical olive leaf nestled inside -->
+    <path
+        android:pathData="M54,68 C54,54 58,46 65,43 C63,53 59,62 54,68 Z"
+        android:fillColor="#A5B39D" />
+    <path
+        android:pathData="M54,68 C54,57 49,50 43,48 C45,56 49,63 54,68 Z"
+        android:fillColor="#314D40" />
+    <!-- Subtle terracotta berry accent -->
+    <path
+        android:pathData="M54,41 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0"
+        android:fillColor="#BA8B72" />
+</vector>
