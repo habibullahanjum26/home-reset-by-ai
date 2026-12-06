@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -71,7 +73,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.app.Activity
 import com.example.R
+import com.example.ads.AdMobManager
 import com.example.ads.AdaptiveBannerSlot
 import com.example.ads.BookChapterPlacements
 import com.example.ads.NativeAdSlot
@@ -552,6 +557,24 @@ private fun ChapterReaderPage(
         mutableStateOf(savedScrollIndex > 0 || savedScrollOffset > 0)
     }
 
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val canRequestAds by AdMobManager.canRequestAds.collectAsStateWithLifecycle()
+    val isSdkInitialized by AdMobManager.isSdkInitialized.collectAsStateWithLifecycle()
+    val nativeAds by AdMobManager.nativeAds.collectAsStateWithLifecycle()
+    val endPlacement = BookChapterPlacements.endNativeFor(chapter.id)
+
+    // Release chapter-end NativeAd only when leaving this chapter page (not during vertical scroll)
+    if (endPlacement != null) {
+        DisposableEffect(endPlacement) {
+            onDispose {
+                if (activity?.isChangingConfigurations != true) {
+                    AdMobManager.releaseNativeAd(endPlacement)
+                }
+            }
+        }
+    }
+
     // Prevent rapid horizontal chapter swipes from triggering wasted ad requests on skipped chapters
     var settledForAds by remember(chapter.id) { mutableStateOf(false) }
     LaunchedEffect(isSettledPage, chapter.id) {
@@ -762,6 +785,12 @@ private fun ChapterReaderPage(
                 // Natural section-break Inline Adaptive Banner for longer 3-section chapters (Ch 01-05, 07)
                 if (idx == 1 && chapter.sections.size >= 3 && midPlacement != null) {
                     item(key = "mid_ad_${chapter.id}") {
+                        val showBottomDivider = midBannerController != null &&
+                            !midBannerController.failedToLoad &&
+                            canRequestAds &&
+                            isSdkInitialized &&
+                            (midBannerController.isLoaded ||
+                                (!midBannerController.waitingForCooldown && AdMobManager.isNetworkAvailable(context)))
                         Column(
                             modifier = Modifier.padding(vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -774,7 +803,9 @@ private fun ChapterReaderPage(
                                 canLoad = settledForAds,
                                 controller = midBannerController
                             )
-                            BotanicalDivider()
+                            if (showBottomDivider) {
+                                BotanicalDivider()
+                            }
                         }
                     }
                 }
@@ -971,19 +1002,20 @@ private fun ChapterReaderPage(
             }
 
             // Chapter-ending Native Ad clearly separated below Previous / Next / Reset Studio controls
-            val endPlacement = BookChapterPlacements.endNativeFor(chapter.id)
             if (endPlacement != null) {
                 item(key = "end_ad_${chapter.id}") {
                     Column(
                         modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        BotanicalDivider()
+                        if (nativeAds[endPlacement] != null) {
+                            BotanicalDivider()
+                        }
                         NativeAdSlot(
                             placement = endPlacement,
                             availableHeight = viewportHeight,
                             canLoad = settledForAds,
-                            releaseOnDispose = true
+                            releaseOnDispose = false
                         )
                     }
                 }

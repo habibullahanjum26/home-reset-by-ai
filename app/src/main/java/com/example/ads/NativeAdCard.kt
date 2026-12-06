@@ -1,6 +1,8 @@
 package com.example.ads
 
 import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -96,10 +98,11 @@ fun NativeAdSlot(
             isSdkInitialized &&
             AdMobManager.isNetworkAvailable(context)
         ) {
+            val placeholderHeight = if (availableHeight < 460.dp) 168.dp else 220.dp
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(placeholderHeight)
                     .testTag("native_ad_placeholder_${placement.placementName}"),
                 shape = RoundedCornerShape(12.dp),
                 color = ext.linenSurface,
@@ -163,11 +166,27 @@ fun NativeAdSlot(
                     val ctaView = adView.findViewById<Button>(R.id.ad_call_to_action)
 
                     badgeView.setTextColor(accentColor)
+                    badgeView.background = GradientDrawable().apply {
+                        cornerRadius = with(density) { 4.dp.toPx() }
+                        setColor(Color.argb(34, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                        setStroke(
+                            with(density) { 1.dp.toPx().roundToInt().coerceAtLeast(1) },
+                            Color.argb(90, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                        )
+                    }
                     sponsoredView.setTextColor(mutedColor)
                     headlineView.setTextColor(headlineColor)
                     advertiserView.setTextColor(mutedColor)
                     bodyView.setTextColor(mutedColor)
                     ctaView.setTextColor(primaryColor)
+                    ctaView.background = GradientDrawable().apply {
+                        cornerRadius = with(density) { 8.dp.toPx() }
+                        setColor(Color.argb(28, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor)))
+                        setStroke(
+                            with(density) { 1.dp.toPx().roundToInt().coerceAtLeast(1) },
+                            Color.argb(136, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor))
+                        )
+                    }
 
                     val mediaContent = nativeAd.mediaContent
                     val hasVisualMedia = mediaContent != null && (

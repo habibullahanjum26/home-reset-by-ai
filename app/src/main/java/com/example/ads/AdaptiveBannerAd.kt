@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +66,9 @@ class AdaptiveBannerController internal constructor(
         internal set
     var failedToLoad by mutableStateOf(false)
         internal set
+    var waitingForCooldown by mutableStateOf(false)
+        internal set
+    internal var resumeTick by mutableStateOf(0)
 
     internal var adView: AdView? = null
 
@@ -169,23 +173,37 @@ fun rememberAdaptiveBannerController(
         )
     }
 
-    LaunchedEffect(controller, controller.requestedVisibility, canLoad, canRequestAds, isSdkInitialized) {
+    LaunchedEffect(
+        controller,
+        controller.requestedVisibility,
+        controller.resumeTick,
+        canLoad,
+        canRequestAds,
+        isSdkInitialized
+    ) {
         if (!controller.settledReady &&
+            !controller.failedToLoad &&
             controller.requestedVisibility &&
             canLoad &&
             canRequestAds &&
             isSdkInitialized
         ) {
             delay(300L)
-            val delayOrAbort = AdMobManager.getBannerLoadDelayOrNull(context, placement)
-            if (delayOrAbort == null) {
-                controller.failedToLoad = true
-            } else {
-                if (delayOrAbort > 0L) delay(delayOrAbort)
-                if (AdMobManager.getBannerLoadDelayOrNull(context, placement) != null) {
-                    controller.settledReady = true
-                } else {
-                    controller.failedToLoad = true
+            while (true) {
+                when (val gate = AdMobManager.evaluateBannerLoadGate(context, placement)) {
+                    BannerLoadGate.Ready -> {
+                        controller.waitingForCooldown = false
+                        controller.settledReady = true
+                        break
+                    }
+                    is BannerLoadGate.Wait -> {
+                        controller.waitingForCooldown = gate.delayMs > 2_500L
+                        delay(gate.delayMs)
+                    }
+                    BannerLoadGate.OfflineOrNotReady -> {
+                        controller.waitingForCooldown = false
+                        break
+                    }
                 }
             }
         }
@@ -194,7 +212,12 @@ fun rememberAdaptiveBannerController(
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> controller.adView?.let { runCatching { it.resume() } }
+                Lifecycle.Event.ON_RESUME -> {
+                    controller.adView?.let { runCatching { it.resume() } }
+                    if (!controller.settledReady && !controller.failedToLoad) {
+                        controller.resumeTick++
+                    }
+                }
                 Lifecycle.Event.ON_PAUSE -> controller.adView?.let { runCatching { it.pause() } }
                 else -> Unit
             }
@@ -247,7 +270,10 @@ fun AdaptiveBannerSlot(
     if (resolvedController.failedToLoad) return
 
     if (!resolvedController.settledReady) {
-        if (AdMobManager.isNetworkAvailable(context) && canLoad) {
+        if (!resolvedController.waitingForCooldown &&
+            AdMobManager.isNetworkAvailable(context) &&
+            canLoad
+        ) {
             BannerLoadingSpacer(
                 style = resolvedController.style,
                 height = resolvedController.reservedHeightDp,
@@ -281,7 +307,7 @@ fun AdaptiveBannerSlot(
                 AndroidView(
                     factory = { ctx -> resolvedController.getOrCreateAdView(ctx, unitId) },
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(resolvedController.adWidthDp.dp)
                         .wrapContentHeight()
                 )
             }
@@ -325,7 +351,7 @@ fun AdaptiveBannerSlot(
                     AndroidView(
                         factory = { ctx -> resolvedController.getOrCreateAdView(ctx, unitId) },
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .width(resolvedController.adWidthDp.dp)
                             .wrapContentHeight()
                     )
                 }

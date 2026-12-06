@@ -32,6 +32,12 @@ import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
+sealed interface BannerLoadGate {
+    data object Ready : BannerLoadGate
+    data class Wait(val delayMs: Long) : BannerLoadGate
+    data object OfflineOrNotReady : BannerLoadGate
+}
+
 /**
  * Coordinates Google UMP consent, single MobileAds initialization,
  * and a low-RAM-safe bounded NativeAd cache + request queue.
@@ -71,6 +77,9 @@ object AdMobManager {
 
     private val _failedNativePlacements = MutableStateFlow<Set<AdPlacement>>(emptySet())
     val failedNativePlacements: StateFlow<Set<AdPlacement>> = _failedNativePlacements.asStateFlow()
+
+    private val _failedBannerPlacements = MutableStateFlow<Set<AdPlacement>>(emptySet())
+    val failedBannerPlacements: StateFlow<Set<AdPlacement>> = _failedBannerPlacements.asStateFlow()
 
     /**
      * Triggered AFTER Splash completes and Home is already visible.
@@ -233,7 +242,9 @@ object AdMobManager {
 
         val unitId = AdMobConfig.resolveUnitId(placement)
         if (unitId == null) {
-            inFlightPlacements.remove(placement)
+            synchronized(cacheLock) {
+                inFlightPlacements.remove(placement)
+            }
             drainNextPendingNative(appContext)
             return
         }
@@ -253,7 +264,9 @@ object AdMobManager {
             runCatching {
                 val adLoader = AdLoader.Builder(appContext, unitId)
                     .forNativeAd { loadedAd ->
-                        inFlightPlacements.remove(placement)
+                        synchronized(cacheLock) {
+                            inFlightPlacements.remove(placement)
+                        }
                         lastFailureAtMs.remove(placement)
                         markNativeNotFailed(placement)
                         Log.d(TAG, "Native test/ad loaded for ${placement.placementName}")
@@ -262,7 +275,9 @@ object AdMobManager {
                     }
                     .withAdListener(object : AdListener() {
                         override fun onAdFailedToLoad(error: LoadAdError) {
-                            inFlightPlacements.remove(placement)
+                            synchronized(cacheLock) {
+                                inFlightPlacements.remove(placement)
+                            }
                             lastFailureAtMs[placement] = System.currentTimeMillis()
                             markNativeFailed(placement)
                             Log.w(
@@ -277,7 +292,9 @@ object AdMobManager {
 
                 adLoader.loadAd(AdRequest.Builder().build())
             }.onFailure { err ->
-                inFlightPlacements.remove(placement)
+                synchronized(cacheLock) {
+                    inFlightPlacements.remove(placement)
+                }
                 lastFailureAtMs[placement] = System.currentTimeMillis()
                 markNativeFailed(placement)
                 Log.w(TAG, "Native AdLoader exception: ${err.message}")
@@ -304,18 +321,19 @@ object AdMobManager {
     }
 
     /**
-     * Returns null when banner load should be aborted (offline, unconsented, or in 20s failure cooldown).
-     * Returns 0L when ready to load immediately, or > 0L ms to wait before loading to prevent rapid-tap spam.
+     * Evaluates whether a banner slot can load immediately, needs to wait for a rate-limit or
+     * failure cooldown, or should collapse because consent/SDK/network are unavailable.
      */
-    fun getBannerLoadDelayOrNull(context: Context, placement: AdPlacement): Long? {
-        if (!_canRequestAds.value || !_isSdkInitialized.value) return null
-        if (!isNetworkAvailable(context.applicationContext)) return null
+    fun evaluateBannerLoadGate(context: Context, placement: AdPlacement): BannerLoadGate {
+        if (!_canRequestAds.value || !_isSdkInitialized.value) return BannerLoadGate.OfflineOrNotReady
+        if (!isNetworkAvailable(context.applicationContext)) return BannerLoadGate.OfflineOrNotReady
         val now = System.currentTimeMillis()
         val lastFail = lastFailureAtMs[placement] ?: 0L
-        if (now - lastFail < RETRY_COOLDOWN_MS) return null
+        val failRemaining = RETRY_COOLDOWN_MS - (now - lastFail)
         val lastBannerLoad = lastBannerLoadAtMs[placement] ?: 0L
-        val elapsed = now - lastBannerLoad
-        return if (elapsed >= BANNER_MIN_REQUEST_GAP_MS) 0L else (BANNER_MIN_REQUEST_GAP_MS - elapsed)
+        val gapRemaining = BANNER_MIN_REQUEST_GAP_MS - (now - lastBannerLoad)
+        val waitMs = maxOf(failRemaining, gapRemaining)
+        return if (waitMs <= 0L) BannerLoadGate.Ready else BannerLoadGate.Wait(waitMs)
     }
 
     fun recordBannerRequest(placement: AdPlacement) {
@@ -324,10 +342,14 @@ object AdMobManager {
 
     fun markBannerFailed(placement: AdPlacement) {
         lastFailureAtMs[placement] = System.currentTimeMillis()
+        _failedBannerPlacements.value = _failedBannerPlacements.value + placement
     }
 
     fun markBannerLoaded(placement: AdPlacement) {
         lastFailureAtMs.remove(placement)
+        if (_failedBannerPlacements.value.contains(placement)) {
+            _failedBannerPlacements.value = _failedBannerPlacements.value - placement
+        }
     }
 
     private fun storeBoundedNativeAd(

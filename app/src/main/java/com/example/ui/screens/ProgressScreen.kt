@@ -46,7 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ads.AdMobManager
 import com.example.ads.AdPlacement
 import com.example.ads.AdaptiveBannerSlot
 import com.example.ads.NativeAdSlot
@@ -379,14 +382,29 @@ fun ProgressScreen(
 
             if (isJournalPopulated) {
                 item(key = "progress_journal_native_ad") {
-                    NativeAdSlot(
-                        placement = AdPlacement.PROGRESS_JOURNAL_NATIVE,
-                        availableHeight = viewportHeight,
-                        releaseOnDispose = false,
-                        reserveSpaceWhileLoading = true
-                    )
+                    val ctx = LocalContext.current
+                    val canReq by AdMobManager.canRequestAds.collectAsStateWithLifecycle()
+                    val sdkReady by AdMobManager.isSdkInitialized.collectAsStateWithLifecycle()
+                    val nativeAds by AdMobManager.nativeAds.collectAsStateWithLifecycle()
+                    val failedPlacements by AdMobManager.failedNativePlacements.collectAsStateWithLifecycle()
+                    val showTrailingDivider = nativeAds[AdPlacement.PROGRESS_JOURNAL_NATIVE] != null || (
+                        AdPlacement.PROGRESS_JOURNAL_NATIVE !in failedPlacements &&
+                            canReq &&
+                            sdkReady &&
+                            AdMobManager.isNetworkAvailable(ctx)
+                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        NativeAdSlot(
+                            placement = AdPlacement.PROGRESS_JOURNAL_NATIVE,
+                            availableHeight = viewportHeight,
+                            releaseOnDispose = false,
+                            reserveSpaceWhileLoading = true
+                        )
+                        if (showTrailingDivider) {
+                            BotanicalDivider()
+                        }
+                    }
                 }
-                item { BotanicalDivider() }
             }
 
             // Reading & Appearance Preferences + Data Control

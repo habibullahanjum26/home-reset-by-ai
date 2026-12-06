@@ -50,6 +50,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.app.Activity
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import com.example.ads.AdMobManager
 import com.example.ads.AdPlacement
 import com.example.ads.NativeAdSlot
 import com.example.model.ActiveResetSession
@@ -603,6 +607,16 @@ internal fun SessionSummaryView(
     onReturnHome: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    DisposableEffect(Unit) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) {
+                AdMobManager.releaseNativeAd(AdPlacement.SESSION_SUMMARY_NATIVE)
+            }
+        }
+    }
+
     val ext = LocalHomeResetColors.current
     val completedCount = summary.completedTasks.size
     val headline = when {
@@ -775,7 +789,7 @@ internal fun SessionSummaryView(
                 NativeAdSlot(
                     placement = AdPlacement.SESSION_SUMMARY_NATIVE,
                     availableHeight = viewportHeight,
-                    releaseOnDispose = true
+                    releaseOnDispose = false
                 )
             }
 

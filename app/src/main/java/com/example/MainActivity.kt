@@ -133,11 +133,19 @@ fun HomeResetApp(viewModel: HomeResetViewModel) {
         }
     }
 
-    // Persist active timer state safely if the user backgrounds the app
-    DisposableEffect(lifecycleOwner) {
+    // Persist active timer state safely on stop and retry ad/consent init on resume if offline at launch
+    DisposableEffect(lifecycleOwner, startupState.isReady) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                viewModel.persistTimerSnapshotIfRunning()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.persistTimerSnapshotIfRunning()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (startupState.isReady && !AdMobManager.canRequestAds.value) {
+                        (context as? Activity)?.let { activity ->
+                            AdMobManager.initializeAfterStartup(activity)
+                        }
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
