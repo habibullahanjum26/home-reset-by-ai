@@ -26,18 +26,27 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK and accept licenses
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-36.1
+            build-tools;36.0.0
 
       - name: Ensure Android SDK licenses are accepted
         run: |
-          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_DIR" -maxdepth 4 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Prepare debug keystore and gradlew permissions
+      - name: Prepare debug keystore and gradlew
         run: |
-          chmod +x ./gradlew
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+          fi
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
@@ -49,14 +58,29 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
 
-      - name: Run unit tests and build Debug APK
+      - name: Run unit tests
         run: |
-          ./gradlew :app:testDebugUnitTest \
+          if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -x ./gradlew ]; then
+            GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
+          fi
+          "$GRADLE_CMD" :app:testDebugUnitTest \
             --tests "com.example.ResetSessionPlannerTest" \
             --tests "com.example.AdMobConfigTest" \
-            :app:assembleDebug \
-            --stacktrace
+            --no-daemon --stacktrace
+
+      - name: Build Debug APK
+        run: |
+          if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -x ./gradlew ]; then
+            GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
+          fi
+          "$GRADLE_CMD" :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
