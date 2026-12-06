@@ -1,0 +1,86 @@
+name: Build Home Reset APK
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-debug-apk:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK and accept licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK licenses are accepted
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Prepare debug keystore and gradlew permissions
+        run: |
+          chmod +x ./gradlew
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests and build Debug APK
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests "com.example.ResetSessionPlannerTest" \
+            --tests "com.example.AdMobConfigTest" \
+            :app:assembleDebug \
+            --stacktrace
+
+      - name: Upload APK as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeReset-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish direct APK download on GitHub Releases
+        if: github.ref_type == 'branch'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk HomeReset-debug.apk
+          if gh release view latest-qa >/dev/null 2>&1; then
+            gh release upload latest-qa HomeReset-debug.apk --clobber
+            gh release edit latest-qa \
+              --title "Home Reset QA APK (Build #${{ github.run_number }})" \
+              --notes "Auto-built from commit ${{ github.sha }} on branch ${{ github.ref_name }}."
+          else
+            gh release create latest-qa HomeReset-debug.apk \
+              --title "Home Reset QA APK (Build #${{ github.run_number }})" \
+              --notes "Auto-built from commit ${{ github.sha }} on branch ${{ github.ref_name }}." \
+              --prerelease
+          fi
